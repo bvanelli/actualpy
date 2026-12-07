@@ -32,7 +32,7 @@ $ actualpy export
 Exported budget 'Test' (budget id 'My-Finances-0b46239') to '2024-10-04-1438-Test.zip'.
 ```
 
-The configuration will be saved on the folder `.actualpy/config.yaml`. Check full help for more details:
+The configuration will be saved on `$XDG_CONFIG_HOME/actualpy/config.yaml` (`$HOME/.config/actualpy/config.yaml` by default), and the budget cache on `$XDG_CACHE_HOME/actualpy/`. Check full help for more details:
 
 ```console
 $ actualpy --help

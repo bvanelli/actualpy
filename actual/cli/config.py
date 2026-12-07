@@ -12,7 +12,11 @@ console = Console()
 
 
 def default_config_path() -> Path:
-    return Path.home() / ".actualpy" / "config.yaml"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "actualpy" / "config.yaml"
+
+
+def default_cache_path() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "actualpy"
 
 
 class OutputType(Enum):
@@ -43,15 +47,19 @@ class Config(pydantic.BaseModel):
         """Saves the current configuration to a file."""
         config_path = default_config_path()
         os.makedirs(config_path.parent, exist_ok=True)
-        os.makedirs(config_path.parent / "cache", exist_ok=True)
+        os.makedirs(default_cache_path(), exist_ok=True)
         with open(config_path, "w") as file:
             yaml.dump(self.model_dump(by_alias=True), file)
 
     @classmethod
     def load(cls) -> "Config":
-        """Load the configuration file. If it doesn't exist, create a basic config."""
+        """Load the configuration file. Falls back to the legacy path, or creates a basic config if none exists."""
         config_path = default_config_path()
         if not config_path.exists():
+            legacy_path = Path.home() / ".actualpy" / "config.yaml"
+            if legacy_path.exists():
+                with open(legacy_path) as file:
+                    return cls.model_validate(yaml.safe_load(file))
             console.print(f"[yellow]Config file not found at '{config_path}'! Creating a new one...[/yellow]")
             # Create a basic config with default values
             default_config = cls()
@@ -72,5 +80,5 @@ class Config(pydantic.BaseModel):
             password=budget_config.password,
             file=budget_config.file_id,
             encryption_password=budget_config.encryption_password,
-            data_dir=default_config_path().parent / "cache" / context,
+            data_dir=default_cache_path() / context,
         )
