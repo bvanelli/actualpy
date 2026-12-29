@@ -6,11 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 from httpx import Client
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlmodel import Session
 
 from actual import Actual, ActualBankSyncError, ActualError
-from actual.api.bank_sync import TransactionItem
+from actual.api.bank_sync import Balance, TransactionItem
+from actual.api.models import BankSyncResponseDTO
 from actual.database import Accounts, Banks
 from actual.queries import create_account
 from tests.conftest import RequestsMock
@@ -244,3 +246,32 @@ def test_transaction_item_with_empty_creditor_account() -> None:
     assert item.payee_account is not None
     assert item.payee_account.iban is None
     assert item.payee_account.masked_iban == ""
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("CLAV", "closingAvailable"),
+        ("CLBD", "closingBooked"),
+        ("XPCD", "expected"),
+        ("FWAV", "forwardAvailable"),
+        ("ITAV", "interimAvailable"),
+        ("ITBD", "interimBooked"),
+        ("INFO", "information"),
+        ("OPAV", "openingAvailable"),
+        ("OPBD", "openingBooked"),
+        ("PRCD", "previouslyClosedBooked"),
+        ("interimAvailable", "interimAvailable"),
+    ],
+)
+def test_bank_balance_codes(code: str, expected: str) -> None:
+    data = copy.deepcopy(response)
+    data["balances"][0]["balanceType"] = code
+    result = BankSyncResponseDTO.validate_python({"status": "ok", "data": data})
+    assert result.data.balances[0].balance_type.value == expected
+    assert result.data.starting_balance == data["startingBalance"]
+
+
+def test_unknown_bank_balance_code() -> None:
+    with pytest.raises(ValidationError):
+        Balance.model_validate({**response["balances"][0], "balanceType": "UNKNOWN"})

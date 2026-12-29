@@ -68,6 +68,24 @@ class BalanceType(enum.Enum):
     OPENING_CLEARED = "openingCleared"
     PREVIOUSLY_CLOSED_BOOKED = "previouslyClosedBooked"
 
+    @classmethod
+    def _missing_(cls, value: object) -> BalanceType | None:
+        """Accept equivalent ISO 20022 balance codes from bank providers."""
+        if not isinstance(value, str):
+            return None
+        return {
+            "CLAV": cls.CLOSING_AVAILABLE,
+            "CLBD": cls.CLOSING_BOOKED,
+            "XPCD": cls.EXPECTED,
+            "FWAV": cls.FORWARD_AVAILABLE,
+            "ITAV": cls.INTERIM_AVAILABLE,
+            "ITBD": cls.INTERIM_BOOKED,
+            "INFO": cls.INFORMATION,
+            "OPAV": cls.OPENING_AVAILABLE,
+            "OPBD": cls.OPENING_BOOKED,
+            "PRCD": cls.PREVIOUSLY_CLOSED_BOOKED,
+        }.get(value)
+
 
 class Balance(BaseModel):
     """An object containing the balance amount and currency."""
