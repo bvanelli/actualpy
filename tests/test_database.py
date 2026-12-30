@@ -603,8 +603,8 @@ def test_schedule_is_betweeen(session: Session) -> None:
     schedule = create_schedule(session, config, (100.0, 110.0), "isbetween", "Insurance", payee, account)
     assert schedule.rule.conditions is not None
     assert json.loads(schedule.rule.conditions) == [
-        {"field": "description", "type": "id", "op": "is", "value": payee.id},
-        {"field": "acct", "type": "id", "op": "is", "value": account.id},
+        {"field": "payee", "type": "id", "op": "is", "value": payee.id},
+        {"field": "account", "type": "id", "op": "is", "value": account.id},
         {
             "field": "date",
             "type": "date",

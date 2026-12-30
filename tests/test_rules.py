@@ -47,9 +47,7 @@ def test_category_rule(session: Session) -> None:
     rs.run(t)
     # evaluate if things match
     assert t.payee_id == payee.id
-    assert (
-        str(rs) == f"If all of these conditions match 'category' is '{cat.id}' then set 'description' to '{payee.id}'"
-    )
+    assert str(rs) == f"If all of these conditions match 'category' is '{cat.id}' then set 'payee' to '{payee.id}'"
     # check if it ignores the input when making the category None
     t.category_id = None
     assert condition.run(t) is False
@@ -279,12 +277,12 @@ def test_condition_explicit_type_preserved(kwargs: dict[str, Any], expected_type
 
 
 def test_value_type_from_field() -> None:
-    assert ValueType.from_field("description") == ValueType.ID
+    assert ValueType.from_field("payee") == ValueType.ID
     assert ValueType.from_field("amount") == ValueType.NUMBER
     assert ValueType.from_field("notes") == ValueType.STRING
     assert ValueType.from_field("date") == ValueType.DATE
     assert ValueType.from_field("cleared") == ValueType.BOOLEAN
-    assert ValueType.from_field("imported_description") == ValueType.IMPORTED_PAYEE
+    assert ValueType.from_field("imported_payee") == ValueType.IMPORTED_PAYEE
     with pytest.raises(ValueError):
         ValueType.from_field("foo")
 
@@ -341,7 +339,7 @@ def test_set_split_amount(session: Session, method: str, value: int | None, expe
         str(rs.rules[0]) == f"If all of these conditions match 'category' oneOf ['{cat.id}'] then "
         f"allocate a fixed-percent at Split 1: 10, "
         f"allocate a {method} at Split 2: {value}, "
-        f"set 'description' at Split 2 to '{alternative_payee.id}'"
+        f"set 'payee' at Split 2 to '{alternative_payee.id}'"
     )
 
 
@@ -579,23 +577,31 @@ def test_set_string_action_preserves_original_value(session: Session) -> None:
     assert Condition(field="notes", op="is", value="#transferência").run(t) is True
 
 
-def test_frontend_field_names(session: Session) -> None:
-    """Field names as stored by the Actual frontend are converted to their internal counterparts."""
+@pytest.mark.parametrize(
+    "payee_field,account_field,imported_payee_field",
+    [("payee", "account", "imported_payee"), ("description", "acct", "imported_description")],
+)
+def test_rule_field_names(session: Session, payee_field: str, account_field: str, imported_payee_field: str) -> None:
+    """Actual only accepts its own field names on rules, so the column names are converted to them."""
     acct = create_account(session, "Bank")
     savings = create_account(session, "Savings")
     payee = create_payee(session, "Coffee shop")
     rule = Rule.model_validate(
         {
             "conditions": [
-                {"op": "is", "field": "payee", "value": payee.id, "type": "id"},
-                {"op": "is", "field": "account", "value": acct.id, "type": "id"},
-                {"op": "contains", "field": "imported_payee", "value": "coffee", "type": "imported_payee"},
+                {"op": "is", "field": payee_field, "value": payee.id, "type": "id"},
+                {"op": "is", "field": account_field, "value": acct.id, "type": "id"},
+                {"op": "contains", "field": imported_payee_field, "value": "coffee", "type": "imported_payee"},
             ],
-            "actions": [{"op": "set", "field": "account", "value": savings.id, "type": "id"}],
+            "actions": [{"op": "set", "field": account_field, "value": savings.id, "type": "id"}],
         }
     )
-    assert [c.field for c in rule.conditions] == ["description", "acct", "imported_description"]
-    assert rule.actions[0].field == "acct"
+    assert [c.field for c in rule.conditions] == ["payee", "account", "imported_payee"]
+    assert rule.actions[0].field == "account"
+    # the database must contain the names that Actual accepts
+    stored = create_rule(session, rule)
+    assert [c["field"] for c in json.loads(stored.conditions or "")] == ["payee", "account", "imported_payee"]
+    assert [a["field"] for a in json.loads(stored.actions or "")] == ["account"]
     t = create_transaction(session, datetime.date.today(), acct, payee, imported_payee="COFFEE PLACE 42")
     rule.run(t)
     assert t.acct == savings.id
