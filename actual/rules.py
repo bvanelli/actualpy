@@ -140,11 +140,11 @@ class ValueType(enum.Enum):
 
     @classmethod
     def from_field(cls, field: str | None) -> ValueType:
-        if field in ("acct", "category", "description"):
+        if field in ("account", "category", "payee"):
             return ValueType.ID
         elif field in ("notes",):
             return ValueType.STRING
-        elif field in ("imported_description",):
+        elif field in ("imported_payee",):
             return ValueType.IMPORTED_PAYEE
         elif field in ("date",):
             return ValueType.DATE
@@ -182,6 +182,16 @@ def get_value(
         else:
             raise ValueError(f"Value '{value}' of type '{type(value)}' cannot be converted to {value_type}.")
     return value
+
+
+def column_to_rule_field(column: typing.Any) -> typing.Any:
+    """Converts a column name of the transactions table to the field name that Actual uses on rules."""
+    return {"description": "payee", "acct": "account", "imported_description": "imported_payee"}.get(column, column)
+
+
+def rule_field_to_column(field: str) -> str:
+    """Converts the field name that Actual uses on rules to the column name of the transactions table."""
+    return {"payee": "description", "account": "acct", "imported_payee": "imported_description"}.get(field, field)
 
 
 def condition_evaluation(
@@ -298,34 +308,31 @@ class Condition(pydantic.BaseModel):
 
     The 'field' can be one of the following ('type' will be set automatically):
 
-    - `imported_description`: `type` must be `string` and `value` any string
-    - `acct`: `type` must be `id` and `value` a valid uuid
+    - `imported_payee`: `type` must be `string` and `value` any string
+    - `account`: `type` must be `id` and `value` a valid uuid
     - `category`: `type` must be `id` and `value` a valid uuid
     - `date`: `type` must be `date` and `value` a string in the date format `'2024-04-11'`
-    - `description`: `type` must be `id` and `value` a valid uuid (means payee_id)
+    - `payee`: `type` must be `id` and `value` a valid uuid
     - `notes`: `type` must be 'string' and `value` any string
     - `amount`: `type` must be `number` and format in cents
     - `amount_inflow`: `type` must be `number` and format in cents, will set `"options":{"inflow":true}`
     - `amount_outflow`: `type` must be `number` and format in cents, will set `"options":{"outflow":true}`
 
-    Note that the frontend refers to some fields by different names: `payee`, `account` and `imported_payee`. If you
-    provide the frontend names, they will be converted on the background automatically to `description`, `acct` and
-    `imported_description` respectively.
+    Note that some fields have a different name on the transactions table: `description`, `acct` and
+    `imported_description`. If you provide the column names, they will be converted on the background automatically to
+    `payee`, `account` and `imported_payee` respectively, since these are the only names that Actual accepts on rules.
     """
 
     field: typing.Literal[
-        "imported_description",
-        "acct",
+        "imported_payee",
+        "account",
         "category",
         "date",
-        "description",
+        "payee",
         "notes",
         "amount",
         "amount_inflow",
         "amount_outflow",
-        "payee",
-        "account",
-        "imported_payee",
     ]
     op: ConditionType
     value: typing.Annotated[
@@ -353,8 +360,8 @@ class Condition(pydantic.BaseModel):
     @pydantic.field_validator("field", mode="before")
     @classmethod
     def convert_field(cls, value: typing.Any) -> typing.Any:
-        """If the user provides the field names used by the frontend, we convert them silently to the internal names."""
-        return {"payee": "description", "account": "acct", "imported_payee": "imported_description"}.get(value, value)
+        """If the user provides the column names of the transactions table, we convert them silently."""
+        return column_to_rule_field(value)
 
     @pydantic.model_validator(mode="after")
     def convert_value(self) -> Condition:
@@ -377,7 +384,7 @@ class Condition(pydantic.BaseModel):
         return self
 
     def run(self, transaction: Transactions) -> bool:
-        attr = get_attribute_by_table_name(str(Transactions.__tablename__), self.field)
+        attr = get_attribute_by_table_name(str(Transactions.__tablename__), rule_field_to_column(self.field))
         if attr is None:
             raise ActualError(f"Unknown condition field '{self.field}'.")
         true_value = get_value(getattr(transaction, attr), self.type)
@@ -402,21 +409,19 @@ class Action(pydantic.BaseModel):
     The `field` can be one of the following (`type` will be set automatically based on the database):
 
     - `category`: `type` must be `id` and `value` a valid uuid
-    - `description`: `type` must be `id` `value` a valid uuid (additional `"options":{"splitIndex":0}`)
+    - `payee`: `type` must be `id` `value` a valid uuid (additional `"options":{"splitIndex":0}`)
     - `notes`: `type` must be `string` and `value` any string
     - `cleared`: `type` must be `boolean` and `value` is a literal True/False (additional `"options":{"splitIndex":0}`)
-    - `acct`: `type` must be `id` and `value` an uuid
+    - `account`: `type` must be `id` and `value` an uuid
     - `date`: `type` must be `date` and `value` a string in the date format `"2024-04-11"`
     - `amount`: `type` must be `number` and format in cents
 
-    Note that the frontend refers to some fields by different names: `payee` and `account`. If you provide the
-    frontend names, they will be converted on the background automatically to `description` and `acct` respectively.
+    Note that some fields have a different name on the transactions table: `description` and `acct`. If you provide the
+    column names, they will be converted on the background automatically to `payee` and `account` respectively, since
+    these are the only names that Actual accepts on rules.
     """
 
-    field: (
-        typing.Literal["category", "description", "notes", "cleared", "acct", "date", "amount", "payee", "account"]
-        | None
-    ) = None
+    field: typing.Literal["category", "payee", "notes", "cleared", "account", "date", "amount"] | None = None
     op: ActionType = pydantic.Field(ActionType.SET, description="Action type to apply (default changes a column).")
     value: typing.Annotated[
         str | bool | int | None,
@@ -459,8 +464,8 @@ class Action(pydantic.BaseModel):
     @pydantic.field_validator("field", mode="before")
     @classmethod
     def convert_field(cls, value: typing.Any) -> typing.Any:
-        """If the user provides the field names used by the frontend, we convert them silently to the internal names."""
-        return {"payee": "description", "account": "acct"}.get(value, value)
+        """If the user provides the column names of the transactions table, we convert them silently."""
+        return column_to_rule_field(value)
 
     @pydantic.field_validator("value", mode="before")
     @classmethod
@@ -508,7 +513,7 @@ class Action(pydantic.BaseModel):
         """Runs the action on the transaction, regardless of the condition. For the condition based rule, see
         [Rule.run][actual.rules.Rule.run]."""
         if self.op == ActionType.SET:
-            attr = get_attribute_by_table_name(str(Transactions.__tablename__), str(self.field))
+            attr = get_attribute_by_table_name(str(Transactions.__tablename__), rule_field_to_column(str(self.field)))
             value = self.get_value()
             # if the split index is existing, modify instead the split transaction
             split_index = self.get_split_index()
